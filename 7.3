@@ -1,0 +1,194 @@
+// server.js
+const express = require("express");
+const http = require("http");
+const { Server } = require("socket.io");
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server);
+
+const users = {};
+
+const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Socket.io Chat</title>
+  <style>
+    body { font-family: Arial, sans-serif; background:#f4f7fb; margin:0; padding:0; display:flex; height:100vh; align-items:center; justify-content:center; }
+    .container { width: 100%; max-width:900px; background:white; box-shadow:0 6px 18px rgba(0,0,0,0.08); border-radius:8px; overflow:hidden; display:flex; flex-direction:column; }
+    header { padding:18px 22px; background:#282c34; color:white; display:flex; justify-content:space-between; align-items:center; }
+    header h1 { margin:0; font-size:18px; }
+    main { display:flex; gap:20px; padding:18px; }
+    .chat { flex:1; display:flex; flex-direction:column; height:60vh; }
+    .messages { flex:1; overflow:auto; padding:12px; border:1px solid #eef2f7; border-radius:6px; background:#fafbfd; }
+    .message { margin-bottom:10px; }
+    .message .meta { font-size:12px; color:#6b7280; }
+    .message .text { margin-top:4px; font-size:15px; }
+    .system { text-align:center; color:#9ca3af; font-size:13px; margin:8px 0; }
+    form.send { display:flex; gap:8px; margin-top:12px; }
+    form.send input[type="text"] { flex:1; padding:10px; border:1px solid #d1d5db; border-radius:6px; }
+    form.send button { padding:10px 14px; border:none; background:#2563eb; color:white; border-radius:6px; cursor:pointer; }
+    aside { width:260px; display:flex; flex-direction:column; gap:12px; }
+    .panel { padding:12px; border:1px solid #eef2f7; border-radius:6px; background:#fff; }
+    label { display:block; font-size:13px; margin-bottom:6px; color:#374151; }
+    input[type="text"].name { width:100%; padding:8px; border:1px solid #d1d5db; border-radius:6px; }
+    button.join { width:100%; padding:10px; background:#10b981; color:white; border:none; border-radius:6px; cursor:pointer; }
+    ul.user-list { list-style:none; padding:0; margin:0; max-height:200px; overflow:auto; }
+    ul.user-list li { padding:6px 0; border-bottom:1px dashed #f1f5f9; font-size:14px; color:#374151; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Real-Time Chat</h1>
+      <div id="status">Not connected</div>
+    </header>
+    <main>
+      <div class="chat">
+        <div class="messages" id="messages"></div>
+        <form id="sendForm" class="send">
+          <input id="msgInput" type="text" placeholder="Enter message..." autocomplete="off" />
+          <button type="submit">Send</button>
+        </form>
+      </div>
+      <aside>
+        <div class="panel">
+          <label for="nameInput">Your name</label>
+          <input id="nameInput" class="name" type="text" placeholder="Enter your name" />
+          <button id="joinBtn" class="join">Join Chat</button>
+        </div>
+        <div class="panel">
+          <label>Connected Users</label>
+          <ul id="users" class="user-list"></ul>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const messagesEl = document.getElementById('messages');
+    const usersEl = document.getElementById('users');
+    const statusEl = document.getElementById('status');
+    const joinBtn = document.getElementById('joinBtn');
+    const nameInput = document.getElementById('nameInput');
+    const sendForm = document.getElementById('sendForm');
+    const msgInput = document.getElementById('msgInput');
+
+    let joined = false;
+
+    function appendMessage(html, cls = '') {
+      const div = document.createElement('div');
+      div.className = 'message ' + cls;
+      div.innerHTML = html;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    socket.on('connect', () => {
+      statusEl.textContent = 'Connected';
+    });
+
+    socket.on('disconnect', () => {
+      statusEl.textContent = 'Disconnected';
+    });
+
+    socket.on('chat message', ({ name, msg, time }) => {
+      appendMessage(
+        '<div class="meta"><strong>' + escapeHtml(name) + '</strong> • <span>' + time + '</span></div>' +
+        '<div class="text">' + escapeHtml(msg) + '</div>'
+      );
+    });
+
+    socket.on('system', ({ msg, time }) => {
+      const el = document.createElement('div');
+      el.className = 'system';
+      el.textContent = msg + (time ? ' • ' + time : '');
+      messagesEl.appendChild(el);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    });
+
+    socket.on('users', (list) => {
+      usersEl.innerHTML = '';
+      list.forEach(u => {
+        const li = document.createElement('li');
+        li.textContent = u;
+        usersEl.appendChild(li);
+      });
+    });
+
+    joinBtn.addEventListener('click', () => {
+      const name = nameInput.value.trim();
+      if (!name) {
+        nameInput.focus();
+        return;
+      }
+      socket.emit('join', name);
+      joined = true;
+      nameInput.disabled = true;
+      joinBtn.disabled = true;
+      nameInput.style.opacity = '0.6';
+      joinBtn.style.opacity = '0.6';
+    });
+
+    sendForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!joined) {
+        appendMessage('Please enter your name and click "Join Chat" before sending messages.', 'system');
+        return;
+      }
+      const msg = msgInput.value.trim();
+      if (!msg) return;
+      socket.emit('chat message', msg);
+      msgInput.value = '';
+      msgInput.focus();
+    });
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>
+`;
+
+app.get("/", (req, res) => {
+  res.type("html").send(html);
+});
+
+io.on("connection", (socket) => {
+  socket.on("join", (name) => {
+    users[socket.id] = name;
+    io.emit("users", Object.values(users));
+    io.emit("system", { msg: `${name} joined the chat`, time: timeStamp() });
+  });
+
+  socket.on("chat message", (msg) => {
+    const name = users[socket.id] || "Anonymous";
+    io.emit("chat message", { name, msg, time: timeStamp() });
+  });
+
+  socket.on("disconnect", () => {
+    const name = users[socket.id];
+    if (name) {
+      delete users[socket.id];
+      io.emit("users", Object.values(users));
+      io.emit("system", { msg: `${name} left the chat`, time: timeStamp() });
+    }
+  });
+});
+
+function timeStamp() {
+  const d = new Date();
+  return d.toLocaleTimeString();
+}
+
+const PORT = process.env.PORT || 5000;
+server.listen(PORT, () => {
+  console.log("Chat server running on http://localhost:" + PORT);
+});
